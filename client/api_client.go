@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/libdns/mijnhost"
 	"github.com/pbergman/http-client-utils"
 )
 
@@ -26,7 +25,7 @@ func NewApiClient(x ApiClientConfig) *ApiClient {
 			Transport: clientutils.NewTransportHandler(
 				transporter,
 				clientutils.BaseURIModifier(x.GetBaseUri()),
-				clientutils.UserAgentModifier[mijnhost.Provider](x.GetUserAgent()),
+				clientutils.UserAgentModifier[ApiClient](x.GetUserAgent()),
 				clientutils.JSONHeadersModifier(),
 				func(request *http.Request) error {
 					request.Header.Set("api-key", x.GetApiKey())
