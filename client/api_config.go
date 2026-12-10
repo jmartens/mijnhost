@@ -7,4 +7,5 @@ import (
 type ApiClientConfig interface {
 	GetApiKey() string
 	GetBaseUri() *url.URL
+	GetUserAgent() string
 }

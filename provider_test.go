@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/pbergman/provider"
-	"github.com/pbergman/provider/test"
+	"github.com/pbergman/http-client-utils"
+	"github.com/pbergman/libdns-provider/test"
 )
 
 func TestProvider_Unmarshall(t *testing.T) {
@@ -30,7 +30,7 @@ func TestProvider_Unmarshall(t *testing.T) {
 		t.Fatalf("base uri = %s; want %s", object.GetBaseUri().String(), "http://127.0.0.1:8080")
 	}
 
-	if object.DebugOutputLevel() != provider.OutputVeryVerbose {
+	if object.DebugOutputLevel() != clientutils.OutputVeryVerbose {
 		t.Fatalf("expected debug to be 2 got %d", object.DebugOutputLevel())
 	}
 }
@@ -43,7 +43,7 @@ func TestProvider(t *testing.T) {
 
 	if _, ok := os.LookupEnv("DEBUG"); ok {
 		if x, ok := strconv.Atoi(os.Getenv("DEBUG")); ok == nil {
-			object.DebugLevel = provider.OutputLevel(x)
+			object.DebugLevel = clientutils.OutputLevel(x)
 		}
 	}
 

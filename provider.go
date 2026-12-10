@@ -8,7 +8,8 @@ import (
 
 	"github.com/libdns/libdns"
 	"github.com/libdns/mijnhost/client"
-	"github.com/pbergman/provider"
+	"github.com/pbergman/http-client-utils"
+	"github.com/pbergman/libdns-provider"
 )
 
 type Client interface {
@@ -24,28 +25,41 @@ type Provider struct {
 	BaseUri *ApiBaseUri `json:"base_uri"`
 
 	// DebugLevel sets the verbosity for logging API requests and responses.
-	DebugLevel provider.OutputLevel `json:"debug_level"`
+	DebugLevel clientutils.OutputLevel `json:"debug_level"`
 	// DebugOut defines the output destination for debug logs.
 	// Defaults to standard output (STDOUT).
 	DebugOut io.Writer `json:"-"`
 
+	// UserAgent identifies this client so it is easily distinguishable
+	// among connected agents in the API panel.
+	UserAgent string `json:"user_agent"`
+
 	client Client
 	mutex  sync.RWMutex
+	once   sync.Once
+}
+
+func (p *Provider) init() {
+
+	if nil == p.BaseUri {
+		p.BaseUri = DefaultApiBaseUri()
+	}
+
+	if nil == p.DebugOut {
+		p.DebugOut = os.Stdout
+	}
+
+	if "" == p.UserAgent {
+		p.UserAgent = clientutils.DefaultUserAgent[Provider]()
+	}
 }
 
 func (p *Provider) getClient() Client {
-	if nil == p.client {
 
-		if nil == p.BaseUri {
-			p.BaseUri = DefaultApiBaseUri()
-		}
-
-		if nil == p.DebugOut {
-			p.DebugOut = os.Stdout
-		}
-
+	p.once.Do(func() {
+		p.init()
 		p.client = client.NewApiClient(p)
-	}
+	})
 
 	return p.client
 }

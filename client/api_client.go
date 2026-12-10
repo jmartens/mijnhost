@@ -9,26 +9,30 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/pbergman/provider"
+	"github.com/libdns/mijnhost"
+	"github.com/pbergman/http-client-utils"
 )
 
 func NewApiClient(x ApiClientConfig) *ApiClient {
 
-	var transporter http.RoundTripper = &apiTransport{
-		RoundTripper:    http.DefaultTransport,
-		ApiClientConfig: x,
-	}
+	var transporter = http.DefaultTransport
 
-	if v, ok := x.(provider.DebugConfig); ok {
-		transporter = &provider.DebugTransport{
-			RoundTripper: transporter,
-			Config:       v,
-		}
+	if v, ok := x.(clientutils.DebugConfig); ok {
+		transporter = clientutils.NewDebugTransport(transporter, v)
 	}
 
 	return &ApiClient{
 		client: &http.Client{
-			Transport: transporter,
+			Transport: clientutils.NewTransportHandler(
+				transporter,
+				clientutils.BaseURIModifier(x.GetBaseUri()),
+				clientutils.UserAgentModifier[mijnhost.Provider](x.GetUserAgent()),
+				clientutils.JSONHeadersModifier(),
+				func(request *http.Request) error {
+					request.Header.Set("api-key", x.GetApiKey())
+					return nil
+				},
+			),
 		},
 	}
 }

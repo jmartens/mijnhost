@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/libdns/libdns"
-	"github.com/pbergman/provider"
+	"github.com/pbergman/libdns-provider"
 )
 
 type DNSRecord struct {
