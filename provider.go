@@ -73,7 +73,7 @@ func (p *Provider) AppendRecords(ctx context.Context, zone string, recs []libdns
 }
 
 func (p *Provider) SetRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
-	return provider.SetRecords(ctx, &p.mutex, p.getClient(), zone, recs)
+	return provider.SetRecords(ctx, &p.mutex, setClient{Client: p.getClient(), desired: recs}, zone, recs)
 }
 
 func (p *Provider) DeleteRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
