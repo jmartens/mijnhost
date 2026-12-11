@@ -60,6 +60,10 @@ func (a *ApiClient) fetch(ctx context.Context, path string, method string, body 
 
 	defer response.Body.Close()
 
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d: %s", response.StatusCode, response.Status)
+	}
+
 	if !strings.HasPrefix(response.Header.Get("content-type"), "application/json") {
 		return fmt.Errorf("unexpected response type: %s", response.Header.Get("content-type"))
 	}

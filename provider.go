@@ -2,9 +2,12 @@ package mijnhost
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/libdns/libdns"
 	"github.com/libdns/mijnhost/client"
@@ -15,6 +18,13 @@ import (
 type Client interface {
 	provider.Client
 	provider.ZoneAwareClient
+}
+
+type incrementalClient interface {
+	Client
+	DeleteDNSRecord(context.Context, string, *libdns.RR) error
+	CreateDNSRecord(context.Context, string, *libdns.RR, bool) error
+	PatchDNSRecord(context.Context, string, *libdns.RR, string) error
 }
 
 type Provider struct {
@@ -34,7 +44,7 @@ type Provider struct {
 	// among connected agents in the API panel.
 	UserAgent string `json:"user_agent"`
 
-	client Client
+	client incrementalClient
 	mutex  sync.RWMutex
 	once   sync.Once
 }
@@ -54,7 +64,7 @@ func (p *Provider) init() {
 	}
 }
 
-func (p *Provider) getClient() Client {
+func (p *Provider) getClient() incrementalClient {
 
 	p.once.Do(func() {
 		p.init()
@@ -73,7 +83,142 @@ func (p *Provider) AppendRecords(ctx context.Context, zone string, recs []libdns
 }
 
 func (p *Provider) SetRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
-	return provider.SetRecords(ctx, &p.mutex, p.getClient(), zone, recs)
+	if zone == "" {
+		return nil, fmt.Errorf("zone is empty")
+	}
+	c := p.getClient()
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+
+	type rrset struct{ name, typ string }
+	type recordKey struct {
+		rrset
+		value string
+		ttl   time.Duration
+	}
+	nottl, _ := ctx.Value("nottl").(bool)
+	key := func(rr libdns.RR) recordKey {
+		k := recordKey{
+			rrset: rrset{strings.ToLower(strings.TrimSuffix(libdns.AbsoluteName(rr.Name, zone), ".")), strings.ToUpper(rr.Type)},
+			value: rr.Data,
+		}
+		if !nottl {
+			k.ttl = rr.TTL
+		}
+		return k
+	}
+	desired := make(map[recordKey]libdns.RR, len(recs))
+	sets := make(map[rrset]time.Duration, len(recs))
+	var order []recordKey
+	for _, record := range recs {
+		rr := record.RR()
+		wire := client.MarshallDNSRecords(&rr, zone)
+		k := key(rr)
+		if !nottl {
+			k.ttl = time.Duration(wire.TTL) * time.Second
+		}
+		if ttl, ok := sets[k.rrset]; ok && ttl != k.ttl {
+			return nil, fmt.Errorf("inconsistent TTLs in %s %s RRset", k.name, k.typ)
+		}
+		sets[k.rrset] = k.ttl
+		if _, ok := desired[k]; !ok {
+			order = append(order, k)
+		}
+		desired[k] = rr
+	}
+	if len(desired) == 0 {
+		return []libdns.Record{}, nil
+	}
+
+	existing, err := provider.GetRecords(ctx, nil, c, zone)
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[recordKey]bool, len(existing))
+	var stale []libdns.RR
+	for _, record := range existing {
+		rr := record.RR()
+		k := key(rr)
+		if _, ok := sets[k.rrset]; !ok {
+			continue
+		}
+		if _, ok := desired[k]; !ok {
+			stale = append(stale, rr)
+		} else {
+			present[k] = true
+		}
+	}
+	var missing []recordKey
+	for _, k := range order {
+		if !present[k] {
+			missing = append(missing, k)
+		}
+	}
+
+	pairs := make([]int, len(missing))
+	for i := range pairs {
+		pairs[i] = -1
+	}
+	used := make([]bool, len(stale))
+	for _, sameValue := range []bool{true, false} {
+		for i, k := range missing {
+			if pairs[i] >= 0 {
+				continue
+			}
+			for j, old := range stale {
+				oldKey := key(old)
+				if used[j] || oldKey.rrset != k.rrset || (sameValue && oldKey.value != k.value) {
+					continue
+				}
+				pairs[i] = j
+				used[j] = true
+				break
+			}
+		}
+	}
+	for i, k := range missing {
+		if pairs[i] >= 0 {
+			rr := desired[k]
+			if err := c.PatchDNSRecord(ctx, zone, &rr, stale[pairs[i]].Data); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for i, rr := range stale {
+		if !used[i] {
+			if err := c.DeleteDNSRecord(ctx, zone, &rr); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for i, k := range missing {
+		if pairs[i] < 0 {
+			rr := desired[k]
+			if err := c.CreateDNSRecord(ctx, zone, &rr, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	current, err := provider.GetRecords(ctx, nil, c, zone)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]libdns.Record, 0, len(desired))
+	found := make(map[recordKey]bool, len(desired))
+	for _, record := range current {
+		k := key(record.RR())
+		if _, ok := desired[k]; ok {
+			found[k] = true
+			result = append(result, record)
+		} else if _, ok := sets[k.rrset]; ok {
+			return nil, fmt.Errorf("unexpected record remains in %s %s RRset", k.name, k.typ)
+		}
+	}
+	if len(found) != len(desired) {
+		return nil, fmt.Errorf("not all requested DNS records were set")
+	}
+	return result, nil
 }
 
 func (p *Provider) DeleteRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {

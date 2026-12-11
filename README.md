@@ -6,6 +6,16 @@ This package implements the libdns interfaces for the [Mijn Host API](https://mi
 
 To authenticate, you need to create an api key [here](https://mijn.host/cp/account/api/).
 
+## DNS updates
+
+DNS updates use POST for additions, DELETE for removals and PATCH to replace
+individual values. PATCH specifies `old_value`, so it targets the intended
+record rather than the first value in an RRset.
+
+Multi-request updates are not atomic and failures can leave partial changes.
+One Provider instance serializes mutations, but other instances and external
+clients are not synchronized.
+
 ## Example
 
 Here's a minimal example of how to get all your DNS records using this `libdns` provider
