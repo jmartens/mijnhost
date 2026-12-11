@@ -209,13 +209,16 @@ EOF
 ## 3. Run the scenario
 
 ```sh
-docker run --rm -v "$PWD:/src:ro" -v "$WORK:/backup" -w /src \
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD:/src:ro" -v "$WORK:/backup" -w /src \
+  -e GOCACHE=/tmp/go-build -e GOPATH=/tmp/go \
   -e API_KEY -e ZONE -e TEST_LABEL golang:1.25.6-alpine \
   go run /backup/live.go
 unset API_KEY
 ```
 
-The program saves the API response to `$WORK/zone-before.json` before any
+The container runs as your user so the private backup is readable by you. The
+program saves the API response to `$WORK/zone-before.json` before any
 mutations. It refuses to overwrite a backup or use an already existing test
 name. It then:
 
