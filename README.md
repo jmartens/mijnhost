@@ -124,6 +124,9 @@ This will by default write to stdout but can set to any `io.Writer` by also sett
 
 ## Testing
 
+For an optional live API scenario, including backup and cleanup precautions, see
+[Live DNS update scenario](docs/live-testing.md).
+
 This library comes with a test suite that verifies the interface by creating a few test records, validating them, and then removing those records. To run the tests, you can use:
 
 ```shell
