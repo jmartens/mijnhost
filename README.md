@@ -114,6 +114,51 @@ This will by default write to stdout but can set to any `io.Writer` by also sett
 
 ## Testing
 
+### Live RRset regression test
+
+The opt-in test creates, updates and removes A records in the chosen zone. This
+branch uses **full-zone PUT** for every mutation, so running it can overwrite
+unmanaged records or concurrent changes. Prefer a separate test zone. Before
+using a production zone, pause other DNS writers and export and verify a
+restorable backup in the control panel.
+
+From the repository root in Bash, using Docker:
+
+```bash
+git branch --show-current  # should be fix/rrset-preserve-values
+umask 077
+WORK=$(mktemp -d)
+export ZONE=example.nl  # replace with your zone, without a trailing dot
+export TEST_LABEL="libdns-check-$(date +%Y%m%d%H%M%S)-$$"
+read -r -s -p 'API token: ' API_KEY; echo
+export API_KEY
+printf 'Backup directory: %s\nTest names: %s.%s and guard-%s.%s\n' \
+  "$WORK" "$TEST_LABEL" "$ZONE" "$TEST_LABEL" "$ZONE"
+
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD:/src:ro" -v "$WORK:/backup" -w /src \
+  -e GOCACHE=/tmp/go-build -e GOPATH=/tmp/go \
+  -e API_KEY -e ZONE -e TEST_LABEL \
+  -e MIJNHOST_LIVE_TEST=1 -e MIJNHOST_CONFIRM_FULL_ZONE_PUT=1 \
+  -e DNS_BACKUP_PATH=/backup/zone-before.json \
+  golang:1.25.6-alpine go test -v -count=1 -run '^TestLiveRRset$' .
+unset API_KEY
+```
+
+The test saves the raw API zone response in `$WORK/zone-before.json`, refuses
+existing test names, and verifies that setting multiple desired values removes a
+stale value while preserving the other values and unrelated API-visible
+records. It deletes its exact test records on success, then checks the final
+API-visible zone against the snapshot.
+
+The API snapshot may omit provider-specific settings and is not a substitute
+for a restorable control-panel backup. The test stops without automatic cleanup
+on failure; inspect the printed test names and clean them up manually. Do not
+blindly restore a snapshot with PUT. Docker administrators can inspect the token
+passed to the container; use a trusted host and keep the backup private.
+
+### Provider integration tests
+
 This library comes with a test suite that verifies the interface by creating a few test records, validating them, and then removing those records. To run the tests, you can use:
 
 ```shell
